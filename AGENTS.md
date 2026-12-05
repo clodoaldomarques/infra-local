@@ -15,6 +15,8 @@
 - k6 prerequisites are not provisioned here: `setup()` POSTs `http://ledger-config:5000/v1/ledger/org/activate` (no such Service in this repo) and publishes to SQS `http://localstack:4566/000000000000/balance-sqs-queue`; LocalStack init only creates the S3 bucket `_extension`. Create the queue and expose `ledger-config` first.
 - Ollama is manual: `kubectl apply -f minikube/ollama/`, then Job `ollama-setup` pulls `qwen2.5-coder:1.5b` and creates custom model `griphook` from `Modelfile`; the Deployment requests 4Gi and limits 5Gi.
 - MySQL init SQL creates `balances` and `ledger` and grants `admin`@`%`; it only runs on a fresh PVC, so ConfigMap edits do not change an existing database.
+- LocalStack's only init script creates the `_extension` S3 bucket. The ledger DynamoDB table, SNS topics and SQS queues are still provisioned by each project's Terraform during `make apply`; do not assume this repo's `make apply` creates them.
+- `minikube/mockserver/configmap.yaml` carries the union of the ledger expectations: `GET /v1/ledger/config/{101..105}/401` (plus a 404 fallback) for `ledger-events` and `POST /v1/ledger/events` → 201 for `ledger-worker`. Use `mockserver:1080` as the downstream URL when a service runs standalone in the cluster.
 
 ## Telemetry wiring
 - OTel Collector: OTLP gRPC `:4317` / HTTP `:4318`, MySQL scraper at `mysql:3306` using secret `mysql-credentials` key `root`; traces -> Zipkin `zipkin:9411/api/v2/spans` + debug, metrics -> Prometheus exporter `:8889` + debug. No Loki or Tempo exporter is configured.

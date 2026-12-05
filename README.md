@@ -115,7 +115,7 @@ MySQL 8.0 stores its data in PVC `mysql-pv-claim`. The init script in `minikube/
 ### Redis, MockServer and StackPort
 
 - **Redis** listens on `redis:6379` (NodePort `30004`).
-- **MockServer** listens on `mockserver:1080` (NodePort `30008`) and loads the expectations from `minikube/mockserver/configmap.yaml` (`/api/health`, `/api/users`).
+- **MockServer** listens on `mockserver:1080` (NodePort `30008`) and loads the expectations from `minikube/mockserver/configmap.yaml` (`/api/health`, `/api/users`, Ledger Config `GET /v1/ledger/config/{101..105}/401` and Ledger Events `POST /v1/ledger/events`).
 - **StackPort** listens on `stackport:8080` (NodePort `30006`) and is configured to use `http://localstack:4566`.
 
 ### Grafana
