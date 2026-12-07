@@ -11,7 +11,7 @@ cliente --(Authorization: Bearer <jwt>)--> Kong :30080
                                               │  request-transformer: remove x-tenant do cliente
                                               │                       injeta x-tenant = custom_id
                                               ▼
-                     balances-app-service:5002  (/accounts)
+                     balances-app-service:5002  (/v1/balances/accounts)
                      ledger-config:5000         (/v1/ledger/config, /v1/ledger/org)
                      ledger-events:5001         (/v1/ledger/events)
 ```
@@ -66,23 +66,23 @@ lab.
 BASE=http://$(minikube ip):30080
 
 # 1) sem token -> 401 do Kong
-curl -i -X POST "$BASE/accounts" -H 'Content-Type: application/json' -d '{}'
+curl -i -X POST "$BASE/v1/balances/accounts" -H 'Content-Type: application/json' -d '{}'
 
 # 2) com token -> chega ao serviço com x-tenant do consumidor
-curl -i -X POST "$BASE/accounts" \
+curl -i -X POST "$BASE/v1/balances/accounts" \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"account_id":1,"org_id":"TN-12345678","limits":{"max_limit":100,"total_limit":100,"overdraft_limit":10},"balances":{"available":100,"savings":0,"blocked":0}}'
 
 # 3) forjando o tenant -> o Kong remove e reinjeta o do token
-curl -i -X POST "$BASE/accounts" \
+curl -i -X POST "$BASE/v1/balances/accounts" \
   -H "Authorization: Bearer $TOKEN" \
   -H 'x-tenant: TN-ATACANTE' \
   -H 'Content-Type: application/json' \
   -d '{"account_id":1,"org_id":"TN-12345678","limits":{"max_limit":100,"total_limit":100,"overdraft_limit":10},"balances":{"available":100,"savings":0,"blocked":0}}'
 
 # 4) token do tenant 2 tentando escrever no tenant 1 -> 403 do serviço
-curl -i -X POST "$BASE/accounts" \
+curl -i -X POST "$BASE/v1/balances/accounts" \
   -H "Authorization: Bearer $TOKEN2" \
   -H 'Content-Type: application/json' \
   -d '{"account_id":1,"org_id":"TN-12345678",...}'

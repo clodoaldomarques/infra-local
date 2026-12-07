@@ -40,7 +40,7 @@ data:
         routes:
           - name: accounts
             paths:
-              - /accounts
+              - /v1/balances/accounts
             strip_path: false
 
       - name: ledger-config
