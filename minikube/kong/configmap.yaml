@@ -20,18 +20,22 @@ data:
     consumers:
       # Um consumidor por tenant: o plugin jwt do Kong OSS identifica o
       # consumidor pela claim `iss` e só expõe X-Consumer-Custom-ID.
+      # A claim `iss` do token precisa ser igual à key do jwt_secret. O
+      # auth-api emite `iss = org_id`; o segredo é compartilhado (HS256), o que
+      # é aceitável apenas no lab. Em produção use um segredo por tenant ou
+      # RS256.
       - username: tenant-demo
         custom_id: TN-12345678
         jwt_secrets:
-          - key: demo-key
+          - key: TN-12345678
             secret: super-secret-demo
             algorithm: HS256
 
       - username: tenant-demo-2
         custom_id: TN-87654321
         jwt_secrets:
-          - key: demo-key-2
-            secret: super-secret-demo-2
+          - key: TN-87654321
+            secret: super-secret-demo
             algorithm: HS256
 
     services:

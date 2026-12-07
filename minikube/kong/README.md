@@ -41,24 +41,32 @@ curl -s localhost:8001/status
 
 ## Tokens
 
-Não existe serviço emissor neste lab: o token é gerado por script com o mesmo
-segredo HS256 cadastrado no consumidor.
+O emissor é o `auth-api` (`POST /v1/auth/token`), que assina HS256 com
+`iss = org_id`. Para smoke tests sem subir o `auth-api`, o script abaixo gera um
+token compatível com o mesmo segredo cadastrado no consumidor.
 
 ```bash
 # tenant TN-12345678
 TOKEN=$(./scripts/kong/gen-token.sh)
 
-# tenant TN-87654321
-TOKEN2=$(./scripts/kong/gen-token.sh demo-key-2 super-secret-demo-2)
+# tenant TN-87654321 (mesmo segredo compartilhado; só o iss muda)
+TOKEN2=$(./scripts/kong/gen-token.sh TN-87654321 super-secret-demo)
+
+# via auth-api (quando estiver no cluster)
+TOKEN=$(curl -s -X POST "http://$(minikube ip):31003/v1/auth/token" \
+  -H 'Content-Type: application/json' \
+  -d '{"client_id":"demo-client","client_secret":"demo-secret"}' | jq -r .access_token)
 ```
 
 | Consumidor | custom_id (x-tenant) | iss / key | secret |
 |---|---|---|---|
-| `tenant-demo` | `TN-12345678` | `demo-key` | `super-secret-demo` |
-| `tenant-demo-2` | `TN-87654321` | `demo-key-2` | `super-secret-demo-2` |
+| `tenant-demo` | `TN-12345678` | `TN-12345678` | `super-secret-demo` |
+| `tenant-demo-2` | `TN-87654321` | `TN-87654321` | `super-secret-demo` |
 
-As credenciais são de demonstração e estão versionadas; não reutilize fora do
-lab.
+O segredo HS256 é compartilhado entre os tenants nesta fase. Isso é aceitável
+**apenas no lab**: qualquer cliente que conheça o segredo pode forjar um token
+para outro tenant. Em produção use um segredo por tenant ou RS256. As
+credenciais são de demonstração e estão versionadas; não reutilize fora do lab.
 
 ## Testar
 

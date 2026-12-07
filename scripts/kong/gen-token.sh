@@ -3,16 +3,16 @@
 #
 # Uso:
 #   ./scripts/kong/gen-token.sh
-#   ./scripts/kong/gen-token.sh demo-key-2 super-secret-demo-2
+#   ./scripts/kong/gen-token.sh TN-87654321 super-secret-demo
 #
 # Também aceita JWT_ISSUER, JWT_SECRET, JWT_SUBJECT e JWT_TTL via ambiente.
-# O `iss` precisa ser a key de um jwt_secret de consumidor no Kong; o tenant
-# injetado é o custom_id desse consumidor.
+# O `iss` precisa ser a key de um jwt_secret de consumidor no Kong; aqui ele é
+# o org_id. O tenant injetado é o custom_id desse consumidor.
 set -euo pipefail
 
-ISSUER="${1:-${JWT_ISSUER:-demo-key}}"
+ISSUER="${1:-${JWT_ISSUER:-TN-12345678}}"
 SECRET="${2:-${JWT_SECRET:-super-secret-demo}}"
-SUBJECT="${JWT_SUBJECT:-tenant-demo}"
+SUBJECT="${JWT_SUBJECT:-demo-client}"
 TTL="${JWT_TTL:-3600}"
 
 python3 - "$SECRET" "$ISSUER" "$SUBJECT" "$TTL" <<'PY'
