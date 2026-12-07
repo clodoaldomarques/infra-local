@@ -1,4 +1,4 @@
-.PHONY: help apply destroy restart mysql-logs k6-config k6-run k6-logs k6-destroy
+.PHONY: help apply destroy restart mysql-logs kong-config kong-reload kong-logs k6-config k6-run k6-logs k6-destroy
 
 help:
 	@echo "Targets disponíveis:"
@@ -6,6 +6,9 @@ help:
 	@echo "  destroy     - Remove todos os recursos definidos"
 	@echo "  restart     - destroy + apply"
 	@echo "  mysql-logs  - Mostra logs do pod MySQL"
+	@echo "  kong-config - Aplica o Kong (gateway de autenticação)"
+	@echo "  kong-reload - Reaplica a config e reinicia o Kong"
+	@echo "  kong-logs   - Mostra logs do Kong"
 	@echo "  k6-config   - Aplica a configuração do teste k6"
 	@echo "  k6-run      - Inicia o Job de teste de carga k6"
 	@echo "  k6-logs     - Acompanha os logs do teste k6"
@@ -32,6 +35,7 @@ apply:
 	kubectl apply -f minikube/stackport/
 	kubectl apply -f minikube/mysql/
 	kubectl apply -f minikube/redis/
+	kubectl apply -f minikube/kong/
 	kubectl apply -f minikube/mockserver/
 	kubectl apply -f minikube/otel/
 	kubectl apply -f minikube/prometheus/
@@ -44,6 +48,7 @@ destroy:
 	kubectl delete -f minikube/stackport/ --ignore-not-found
 	kubectl delete -f minikube/mysql/ --ignore-not-found
 	kubectl delete -f minikube/redis/ --ignore-not-found
+	kubectl delete -f minikube/kong/ --ignore-not-found
 	kubectl delete -f minikube/mockserver/ --ignore-not-found
 	kubectl delete -f minikube/otel/ --ignore-not-found
 	kubectl delete -f minikube/prometheus/ --ignore-not-found
@@ -52,6 +57,17 @@ destroy:
 	kubectl delete -f minikube/zipkin/ --ignore-not-found
 
 reload: destroy apply
+
+
+kong-config:
+	kubectl apply -f minikube/kong/
+
+kong-reload: kong-config
+	kubectl rollout restart deployment/kong
+	kubectl rollout status deployment/kong --timeout=120s
+
+kong-logs:
+	kubectl logs -f deployment/kong
 
 
 k6-run:

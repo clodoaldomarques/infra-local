@@ -1,0 +1,98 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kong-config
+  labels:
+    app: kong
+data:
+  kong.yml: |
+    # Kong DB-less (declarativo) para o lab no Minikube.
+    #
+    # Fluxo:
+    #   cliente --(JWT)--> Kong :30080 --> services do cluster (default)
+    #
+    # O Kong valida a assinatura/expiração do JWT, remove headers de identidade
+    # enviados pelo cliente e injeta o x-tenant confiável a partir do consumidor
+    # autenticado (custom_id). Os serviços continuam validando o tenant como
+    # defesa em profundidade.
+    _format_version: "3.0"
+
+    consumers:
+      # Um consumidor por tenant: o plugin jwt do Kong OSS identifica o
+      # consumidor pela claim `iss` e só expõe X-Consumer-Custom-ID.
+      - username: tenant-demo
+        custom_id: TN-12345678
+        jwt_secrets:
+          - key: demo-key
+            secret: super-secret-demo
+            algorithm: HS256
+
+      - username: tenant-demo-2
+        custom_id: TN-87654321
+        jwt_secrets:
+          - key: demo-key-2
+            secret: super-secret-demo-2
+            algorithm: HS256
+
+    services:
+      - name: balances-api
+        url: http://balances-app-service:5002
+        routes:
+          - name: accounts
+            paths:
+              - /accounts
+            strip_path: false
+
+      - name: ledger-config
+        url: http://ledger-config:5000
+        routes:
+          - name: ledger-config
+            paths:
+              - /v1/ledger/config
+              - /v1/ledger/org
+            strip_path: false
+
+      - name: ledger-events
+        url: http://ledger-events:5001
+        routes:
+          - name: ledger-events
+            paths:
+              - /v1/ledger/events
+            strip_path: false
+
+    plugins:
+      # Gera/propaga o correlation id usado pelos serviços.
+      - name: correlation-id
+        config:
+          header_name: x-cid
+          generator: uuid
+          echo_downstream: true
+
+      # Valida a assinatura e a expiração do JWT. O `iss` do token precisa ser
+      # a key de um jwt_secret de consumidor.
+      - name: jwt
+        config:
+          key_claim_name: iss
+          claims_to_verify:
+            - exp
+
+      # Remove qualquer identidade vinda do cliente e reinjeta a confiável.
+      # X-Consumer-Custom-ID é adicionado pelo Kong ao autenticar o consumidor.
+      # Header com hífen exige colchetes; `$(headers.x-consumer-custom-id)` é
+      # interpretado como aritmética e derruba o plugin.
+      - name: request-transformer
+        config:
+          remove:
+            headers:
+              - x-tenant
+              - x-caller
+              - x-version
+          add:
+            headers:
+              - "x-tenant:$(headers['x-consumer-custom-id'])"
+              - "x-caller:kong"
+
+      - name: rate-limiting
+        config:
+          minute: 120
+          policy: local

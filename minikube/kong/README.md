@@ -1,0 +1,104 @@
+# Kong — gateway de autenticação do lab
+
+Kong DB-less rodando no Minikube como **único ingress HTTP** para os serviços de
+aplicação. O serviço não valida token: ele recebe `x-tenant` e `x-cid` já
+confiáveis do gateway e ainda assim valida o tenant (defesa em profundidade).
+
+```
+cliente --(Authorization: Bearer <jwt>)--> Kong :30080
+                                              │  jwt: valida iss/exp
+                                              │  correlation-id: gera x-cid
+                                              │  request-transformer: remove x-tenant do cliente
+                                              │                       injeta x-tenant = custom_id
+                                              ▼
+                     balances-app-service:5002  (/accounts)
+                     ledger-config:5000         (/v1/ledger/config, /v1/ledger/org)
+                     ledger-events:5001         (/v1/ledger/events)
+```
+
+## Aplicar
+
+```bash
+make kong-config          # aplica ConfigMap + Deployment + Services
+make kong-reload          # reaplica a config e reinicia (ConfigMap não é hot-reload)
+make kong-logs            # acompanha os logs
+```
+
+Endereço:
+
+```bash
+minikube ip               # ex.: 192.168.49.2
+# proxy:  http://<minikube-ip>:30080
+```
+
+O Admin API (`kong-admin:8001`) é `ClusterIP` de propósito, porque não tem
+autenticação:
+
+```bash
+kubectl port-forward svc/kong-admin 8001:8001
+curl -s localhost:8001/status
+```
+
+## Tokens
+
+Não existe serviço emissor neste lab: o token é gerado por script com o mesmo
+segredo HS256 cadastrado no consumidor.
+
+```bash
+# tenant TN-12345678
+TOKEN=$(./scripts/kong/gen-token.sh)
+
+# tenant TN-87654321
+TOKEN2=$(./scripts/kong/gen-token.sh demo-key-2 super-secret-demo-2)
+```
+
+| Consumidor | custom_id (x-tenant) | iss / key | secret |
+|---|---|---|---|
+| `tenant-demo` | `TN-12345678` | `demo-key` | `super-secret-demo` |
+| `tenant-demo-2` | `TN-87654321` | `demo-key-2` | `super-secret-demo-2` |
+
+As credenciais são de demonstração e estão versionadas; não reutilize fora do
+lab.
+
+## Testar
+
+```bash
+BASE=http://$(minikube ip):30080
+
+# 1) sem token -> 401 do Kong
+curl -i -X POST "$BASE/accounts" -H 'Content-Type: application/json' -d '{}'
+
+# 2) com token -> chega ao serviço com x-tenant do consumidor
+curl -i -X POST "$BASE/accounts" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"account_id":1,"org_id":"TN-12345678","limits":{"max_limit":100,"total_limit":100,"overdraft_limit":10},"balances":{"available":100,"savings":0,"blocked":0}}'
+
+# 3) forjando o tenant -> o Kong remove e reinjeta o do token
+curl -i -X POST "$BASE/accounts" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H 'x-tenant: TN-ATACANTE' \
+  -H 'Content-Type: application/json' \
+  -d '{"account_id":1,"org_id":"TN-12345678","limits":{"max_limit":100,"total_limit":100,"overdraft_limit":10},"balances":{"available":100,"savings":0,"blocked":0}}'
+
+# 4) token do tenant 2 tentando escrever no tenant 1 -> 403 do serviço
+curl -i -X POST "$BASE/accounts" \
+  -H "Authorization: Bearer $TOKEN2" \
+  -H 'Content-Type: application/json' \
+  -d '{"account_id":1,"org_id":"TN-12345678",...}'
+```
+
+Se os serviços ainda não estiverem no cluster, o Kong responde `503` (upstream
+não resolvido). Aplique os manifests de cada projeto (`scripts/k8s/`) antes.
+
+## Limitações e próximos passos
+
+- **Um consumidor por tenant.** O plugin `jwt` do Kong OSS não expõe claims como
+  header; o tenant só pode vir do `custom_id` do consumidor. Para muitos tenants
+  isso precisa ser provisionado por automação.
+- **Sem emissor de token.** Hoje o token é gerado localmente por script. Um
+  serviço `auth-api` (client credentials -> JWT) ou um IdP (Keycloak) é o passo
+  seguinte; veja a discussão em `docs/`.
+- **Rotação/RS256.** Para produção, troque HS256 por RS256 com JWKS e um IdP,
+  mantendo o mesmo contrato (`x-tenant` + `x-cid` na borda).
+- **Admin API** não deve ser exposta fora do cluster.
