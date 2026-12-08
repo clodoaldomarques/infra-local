@@ -6,16 +6,20 @@
 
 ## Lifecycle: trust the Makefile, not the README
 - `make apply` applies exactly: localstack, stackport, mysql, redis, kong, mockserver, otel, prometheus, zipkin, loki, grafana. It does not apply `k6/`, `ollama/` or `tempo/`.
-- `make destroy` / `make reload` also delete the PVCs declared in localstack, mysql, prometheus, loki and grafana — destructive for that data.
-- `make start` starts Minikube and launches the dashboard in the background; `make dashboard`, `make stop`, `make status` exist; `make reload` = `destroy` + `apply`.
-- README is stale: it says Tempo is applied and documents non-existent `make up/down` Compose targets; `make help` is incomplete. `.PHONY` lists `restart`, `mysql-logs`, `k6-config`, `k6-destroy`, but those targets are undefined.
+- `make up` is the one-command path: `minikube start` + `apply` + `provision` + `apps` + `seed`.
+- `make provision` runs `scripts/localstack/provision.sh` inside the LocalStack pod (`awslocal`) and idempotently creates the lab's DynamoDB tables, SNS topics, SQS queues and subscriptions. It runs again on every `up`, because LocalStack community state is ephemeral.
+- `make apps` creates `auth-api-secrets` (from `JWT_SECRET`, default `super-secret-demo`) and applies `../<repo>/scripts/k8s/` for the repos listed in `APPS`. Missing repos are skipped.
+- `make destroy` deletes the infra and its PVCs (localstack, mysql, prometheus, loki, grafana) — destructive. `make reset` = `destroy` + `up`.
+- `make reload` is **not** destructive: `apply` + `provision` + `apps` + `seed`.
+- `make start` starts Minikube and launches the dashboard in the background; `make dashboard`, `make stop`, `make status`, `make mysql-logs` exist.
+- Application Terraform (`../*/scripts/terraform/`) is reference-only and is no longer part of the lab lifecycle; `make apply` in the app repos only applies Kubernetes manifests.
 
 ## Focused workflows
 - k6: `make k6-run` applies `k6/configmap.yaml` + `k6/deployment.yaml`, deletes/recreates Job `k6-load-test`; `make k6-logs` tails it; `make k6-stop` removes all k6 resources; `make k6-reload` = stop + run. Note the Deployment also runs the same script continuously, so a run starts both a Deployment and the Job.
-- k6 prerequisites are not provisioned here: `setup()` POSTs `http://ledger-config:5000/v1/ledger/org/activate` (no such Service in this repo) and publishes to SQS `http://localstack:4566/000000000000/balance-sqs-queue`; LocalStack init only creates the S3 bucket `_extension`. Create the queue and expose `ledger-config` first.
+- k6 prerequisites: `make provision` creates `balance-sqs-queue`/`balance-sqs-dlq-queue`, so only the `ledger-config` Service on `:5000` (`POST /v1/ledger/org/activate`) must come from `make apps` in the workspace.
 - Ollama is manual: `kubectl apply -f minikube/ollama/`, then Job `ollama-setup` pulls `qwen2.5-coder:1.5b` and creates custom model `griphook` from `Modelfile`; the Deployment requests 4Gi and limits 5Gi.
 - MySQL init SQL creates `balances` and `ledger` and grants `admin`@`%`; it only runs on a fresh PVC, so ConfigMap edits do not change an existing database.
-- LocalStack's only init script creates the `_extension` S3 bucket. The ledger DynamoDB table, SNS topics and SQS queues are still provisioned by each project's Terraform during `make apply`; do not assume this repo's `make apply` creates them.
+- LocalStack's init script creates only the `_extension` S3 bucket. `make provision` (part of `make up`) owns the lab's DynamoDB tables (`ConfigTable`, `AuthTenants`), SNS topics and SQS queues; the per-project Terraform is reference for real AWS and is not run by the lab lifecycle.
 - `minikube/mockserver/configmap.yaml` carries the union of the ledger expectations: `GET /v1/ledger/config/{101..105}/401` (plus a 404 fallback) for `ledger-events` and `POST /v1/ledger/events` → 201 for `ledger-worker`. Use `mockserver:1080` as the downstream URL when a service runs standalone in the cluster.
 
 ## Telemetry wiring

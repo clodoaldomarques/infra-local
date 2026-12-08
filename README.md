@@ -100,13 +100,16 @@ minikube/
 
 LocalStack 3.7 emulates `sqs,sns,dynamodb,s3` in `us-east-1` and is reachable at `localstack:4566` (NodePort `30002`). Elasticsearch is not in `SERVICES`, so port `4571` is not exposed.
 
-The ready-script in `minikube/localstack/configmap.yaml` only creates the S3 bucket `_extension`. **No SQS queue is created automatically** — the k6 test, for example, expects `balance-sqs-queue` in account `000000000000`:
+The ready-script in `minikube/localstack/configmap.yaml` only creates the S3 bucket `_extension`. The lab resources are owned by this repo and provisioned by `make provision` (also part of `make up`), which runs `scripts/localstack/provision.sh` inside the LocalStack pod with `awslocal`:
 
-```bash
-AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test \
-  aws --endpoint-url http://$(minikube ip):30002 \
-      sqs create-queue --queue-name balance-sqs-queue --region us-east-1
-```
+| Type | Resources |
+|---|---|
+| DynamoDB | `ConfigTable` (+ `GSI-Index`, item `ledger-101`), `AuthTenants` |
+| SNS | `balances-sns-topic`, `config-sns-topic`, `events-sns-topic` |
+| SQS | `balances-sqs-queue`, `script-sqs-queue`, `balance-sqs-queue`, `balance-sqs-dlq-queue` (redrive 10) |
+| Subscriptions | `balances-sns-topic` → `balances-sqs-queue`, `config-sns-topic` → `script-sqs-queue` |
+
+The script is idempotent (`describe-table`/`create-queue`/`list-subscriptions` guards), so running it repeatedly neither fails nor duplicates resources. LocalStack community does not persist DynamoDB/SQS/SNS state across restarts, which is why `make up` re-provisions every time. `make verify-resources` checks that everything exists and exits non-zero otherwise.
 
 ### MySQL
 
@@ -150,10 +153,7 @@ make k6-reload    # k6-stop + k6-run
 
 The script publishes transaction messages to SQS and sends metrics to `otel:4317` with the `k6_` prefix, so they end up in Prometheus through the collector. `make k6-run` starts **both** a Deployment (which runs the same script continuously) and the `k6-load-test` Job.
 
-Prerequisites are **not** provisioned by this repo:
-
-- a Service named `ledger-config` on port `5000` with `POST /v1/ledger/org/activate` — `setup()` calls it before the test starts;
-- the SQS queue `http://localstack:4566/000000000000/balance-sqs-queue` (see [LocalStack](#localstack)).
+`make provision` creates `balance-sqs-queue` and `balance-sqs-dlq-queue`. The only prerequisite left is a Service named `ledger-config` on port `5000` with `POST /v1/ledger/org/activate` — `setup()` calls it before the test starts; it comes from `make apps` when the `ledger-config` repo is in the workspace.
 
 ### Loki and Tempo — current status
 
@@ -200,18 +200,23 @@ echo "Prometheus: http://$IP:30010"
 
 | Target | Description |
 |---|---|
-| `make help` | Lists targets (the list is partial and includes two undefined ones: `restart`, `mysql-logs`) |
-| `make start` | `minikube start` + launch the dashboard in the background |
-| `make stop` | `minikube stop` |
-| `make status` | `minikube status` |
-| `make dashboard` | Launch the Kubernetes dashboard in the background |
-| `make apply` | Apply localstack, stackport, mysql, redis, mockserver, otel, prometheus, zipkin, loki, grafana |
-| `make destroy` | Delete those resources with `--ignore-not-found` |
-| `make reload` | `destroy` + `apply` |
-| `make k6-run` / `make k6-logs` / `make k6-stop` / `make k6-reload` | Manage the k6 resources |
+| `make up` | The full lab: `minikube start` + `apply` + `provision` + `apps` + `seed` |
+| `make apply` | Apply localstack, stackport, mysql, redis, kong, mockserver, otel, prometheus, zipkin, loki, grafana |
+| `make provision` | (Re)create DynamoDB tables, SNS topics, SQS queues and subscriptions in LocalStack |
+| `make verify-resources` | Check that every lab resource exists (non-zero exit if not) |
+| `make apps` | Create `auth-api-secrets` and apply `../<repo>/scripts/k8s/` for `APPS` |
+| `make seed` | (Re)run the `auth-api` demo-tenant seed Job |
+| `make reload` | `apply` + `provision` + `apps` + `seed` (keeps data) |
+| `make reset` | `destroy` + `up` (**destructive**) |
+| `make destroy` | Delete the infra and its PVCs (`--ignore-not-found`) |
+| `make start` / `make stop` / `make dashboard` | Minikube lifecycle and dashboard |
+| `make status` | Minikube status, pods/services and a resource check |
+| `make mysql-logs` | Tail the MySQL pod logs |
+| `make kong-config` / `make kong-reload` / `make kong-logs` | Kong gateway manifests and restart/logs |
+| `make k6-config` / `make k6-run` / `make k6-logs` / `make k6-stop` / `make k6-reload` | Manage the k6 resources |
 | `make encrypt pass=<value>` | Print a base64 value (used for the demo Secrets) |
 
-`make destroy` — and therefore `make reload` — also **deletes the PVCs** for LocalStack, MySQL, Prometheus, Loki and Grafana. Treat both as destructive for that data; `make apply` creates the PVCs again on the next run.
+`make destroy` and `make reset` also **delete the PVCs** for LocalStack, MySQL, Prometheus, Loki and Grafana. `make reload` does not touch data.
 
 ## Getting started
 
@@ -228,11 +233,12 @@ echo "Prometheus: http://$IP:30010"
 git clone https://github.com/clodoaldomarques/infra-local.git
 cd infra-local
 
-make start
-make apply
+make up
 kubectl get pods -A
 kubectl get services -A
 ```
+
+`make up` provisions the lab resources and applies the Kubernetes manifests of the sibling repos that are present in the workspace. Build and push the application images first, since the Deployments use `imagePullPolicy: Always`. To run only part of the flow, use `make apply`, `make provision`, `make apps` or `make seed` individually.
 
 Then open Grafana (`http://$(minikube ip):30011`, `admin`/`admin`) or Zipkin (`http://$(minikube ip):30009`).
 
@@ -247,9 +253,8 @@ All credentials are committed base64 **demo values for local use only** (`root`/
 - Tempo is not deployed by `make apply`, even though Grafana provisions a Tempo datasource.
 - Loki has no log pipeline; no collector exporter or Promtail/Fluent Bit ships logs to it.
 - The bundled Grafana dashboard expects `kube_*` / `node_*` metrics that are not exported here.
-- k6 needs an external `ledger-config` Service and a pre-created SQS queue.
+- k6 needs an external `ledger-config` Service (provided by `make apps` when that repo is present).
 - `minikube/grafana/dashboards-configmap.yaml` and `dashboards/6417_rev1.json` must be kept in sync by hand.
-- `make help` also advertises `restart` and `mysql-logs`, which are not defined in the Makefile.
 
 ## Design goals
 
