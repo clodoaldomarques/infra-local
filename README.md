@@ -98,7 +98,7 @@ minikube/
 
 ### LocalStack
 
-LocalStack 3.7 emulates `sqs,sns,dynamodb,s3` in `us-east-1` and is reachable at `localstack:4566` (NodePort `30002`). The Service also maps port `4571` to NodePort `30003`, but Elasticsearch is not in `SERVICES`.
+LocalStack 3.7 emulates `sqs,sns,dynamodb,s3` in `us-east-1` and is reachable at `localstack:4566` (NodePort `30002`). Elasticsearch is not in `SERVICES`, so port `4571` is not exposed.
 
 The ready-script in `minikube/localstack/configmap.yaml` only creates the S3 bucket `_extension`. **No SQS queue is created automatically** — the k6 test, for example, expects `balance-sqs-queue` in account `000000000000`:
 
@@ -161,29 +161,37 @@ Loki is deployed and configured in Grafana, but no log pipeline feeds it: the OT
 
 ## Accessing the environment
 
-Use `minikube ip` to build the NodePort URLs.
+The infrastructure Services used from the host (MySQL, Redis, observability UIs
+and mocks) are exposed on NodePorts. The **OTel collector** and the
+**application** Services stay `ClusterIP`: apps are reached only through Kong,
+and OTel is consumed in-cluster by apps, k6 and Prometheus. This is a local,
+controlled lab: the infra NodePorts are not meant to be exposed outside the
+machine.
 
-| Service | In-cluster address | NodePort |
+| Service | In-cluster address | Host access |
 |---|---|---|
-| MySQL | `mysql:3306` | 30001 |
-| LocalStack (edge / unused `es` port) | `localstack:4566` / `:4571` | 30002 / 30003 |
-| Redis | `redis:6379` | 30004 |
-| OTel Collector (OTLP gRPC / HTTP) | `otel:4317` / `otel:4318` | dynamic |
-| OTel Prometheus exporter | `otel:8889` | 30005 |
-| StackPort | `stackport:8080` | 30006 |
-| Ollama (manual) | `ollama:11434` | 30007 |
-| MockServer | `mockserver:1080` | 30008 |
-| Zipkin | `zipkin:9411` | 30009 |
-| Prometheus | `prometheus:9090` | 30010 |
-| Grafana | `grafana:3000` | 30011 |
-| Loki | `loki:3100` | — (ClusterIP) |
+| Kong proxy | `kong-proxy:8000` | NodePort `30080` (single HTTP ingress for apps) |
+| LocalStack | `localstack:4566` | NodePort `30002` |
+| MySQL | `mysql:3306` | NodePort `30001` |
+| Redis | `redis:6379` | NodePort `30004` |
+| OTel Collector (OTLP gRPC / HTTP / metrics) | `otel:4317` / `otel:4318` / `otel:8889` | `ClusterIP` only |
+| StackPort | `stackport:8080` | NodePort `30006` |
+| Ollama (manual) | `ollama:11434` | NodePort `30007` |
+| MockServer | `mockserver:1080` | NodePort `30008` |
+| Zipkin | `zipkin:9411` | NodePort `30009` |
+| Prometheus | `prometheus:9090` | NodePort `30010` |
+| Grafana | `grafana:3000` | NodePort `30011` |
+| Loki | `loki:3100` | no NodePort; use `kubectl port-forward svc/loki 3100:3100` |
 | Tempo (not deployed) | `tempo:3200` (if applied manually) | — (no Service from `make apply`) |
 
 Examples:
 
 ```bash
 IP=$(minikube ip)
-echo "Grafana:    http://$IP:30011"   # admin / admin
+echo "Kong:       http://$IP:30080"
+echo "LocalStack: http://$IP:30002"
+echo "MySQL:      $IP:30001"
+echo "Grafana:    http://$IP:30011"    # admin / admin
 echo "Zipkin:     http://$IP:30009"
 echo "Prometheus: http://$IP:30010"
 ```

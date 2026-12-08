@@ -14,6 +14,11 @@ cliente --(Authorization: Bearer <jwt>)--> Kong :30080
                      balances-app-service:5002  (/v1/balances/accounts)
                      ledger-config:5000         (/v1/ledger/config, /v1/ledger/org)
                      ledger-events:5001         (/v1/ledger/events)
+
+cliente --(client_id + client_secret)-----> Kong :30080 /v1/auth/token
+                                              │  sem jwt (emite o primeiro token)
+                                              ▼
+                     auth-api:5003              (POST /v1/auth/token)
 ```
 
 ## Aplicar
@@ -52,8 +57,8 @@ TOKEN=$(./scripts/kong/gen-token.sh)
 # tenant TN-87654321 (mesmo segredo compartilhado; só o iss muda)
 TOKEN2=$(./scripts/kong/gen-token.sh TN-87654321 super-secret-demo)
 
-# via auth-api (quando estiver no cluster)
-TOKEN=$(curl -s -X POST "http://$(minikube ip):31003/v1/auth/token" \
+# via auth-api (quando estiver no cluster); rota pública no Kong, sem JWT
+TOKEN=$(curl -s -X POST "http://$(minikube ip):30080/v1/auth/token" \
   -H 'Content-Type: application/json' \
   -d '{"client_id":"demo-client","client_secret":"demo-secret"}' | jq -r .access_token)
 ```
@@ -104,9 +109,9 @@ não resolvido). Aplique os manifests de cada projeto (`scripts/k8s/`) antes.
 - **Um consumidor por tenant.** O plugin `jwt` do Kong OSS não expõe claims como
   header; o tenant só pode vir do `custom_id` do consumidor. Para muitos tenants
   isso precisa ser provisionado por automação.
-- **Sem emissor de token.** Hoje o token é gerado localmente por script. Um
-  serviço `auth-api` (client credentials -> JWT) ou um IdP (Keycloak) é o passo
-  seguinte; veja a discussão em `docs/`.
+- **Um emissor de token existe.** O `auth-api` emite JWT via `POST /v1/auth/token`,
+  rota pública no Kong (sem `jwt`) para o cliente obter o primeiro token. O script
+  local continua útil para smoke tests sem subir o `auth-api`.
 - **Rotação/RS256.** Para produção, troque HS256 por RS256 com JWKS e um IdP,
   mantendo o mesmo contrato (`x-tenant` + `x-cid` na borda).
 - **Admin API** não deve ser exposta fora do cluster.

@@ -46,6 +46,29 @@ data:
             paths:
               - /v1/balances/accounts
             strip_path: false
+        plugins:
+          # Valida a assinatura e a expiração do JWT. O `iss` do token precisa
+          # ser a key de um jwt_secret de consumidor.
+          - name: jwt
+            config:
+              key_claim_name: iss
+              claims_to_verify:
+                - exp
+          # Remove qualquer identidade vinda do cliente e reinjeta a confiável.
+          # X-Consumer-Custom-ID é adicionado pelo Kong ao autenticar o consumidor.
+          # Header com hífen exige colchetes; `$(headers.x-consumer-custom-id)` é
+          # interpretado como aritmética e derruba o plugin.
+          - name: request-transformer
+            config:
+              remove:
+                headers:
+                  - x-tenant
+                  - x-caller
+                  - x-version
+              add:
+                headers:
+                  - "x-tenant:$(headers['x-consumer-custom-id'])"
+                  - "x-caller:kong"
 
       - name: ledger-config
         url: http://ledger-config:5000
@@ -55,6 +78,23 @@ data:
               - /v1/ledger/config
               - /v1/ledger/org
             strip_path: false
+        plugins:
+          - name: jwt
+            config:
+              key_claim_name: iss
+              claims_to_verify:
+                - exp
+          - name: request-transformer
+            config:
+              remove:
+                headers:
+                  - x-tenant
+                  - x-caller
+                  - x-version
+              add:
+                headers:
+                  - "x-tenant:$(headers['x-consumer-custom-id'])"
+                  - "x-caller:kong"
 
       - name: ledger-events
         url: http://ledger-events:5001
@@ -63,6 +103,32 @@ data:
             paths:
               - /v1/ledger/events
             strip_path: false
+        plugins:
+          - name: jwt
+            config:
+              key_claim_name: iss
+              claims_to_verify:
+                - exp
+          - name: request-transformer
+            config:
+              remove:
+                headers:
+                  - x-tenant
+                  - x-caller
+                  - x-version
+              add:
+                headers:
+                  - "x-tenant:$(headers['x-consumer-custom-id'])"
+                  - "x-caller:kong"
+
+      - name: auth-api
+        url: http://auth-api:5003
+        routes:
+          - name: auth-token
+            paths:
+              - /v1/auth/token
+            strip_path: false
+        # Sem jwt: esta rota emite o token que autentica as demais.
 
     plugins:
       # Gera/propaga o correlation id usado pelos serviços.
@@ -71,30 +137,6 @@ data:
           header_name: x-cid
           generator: uuid
           echo_downstream: true
-
-      # Valida a assinatura e a expiração do JWT. O `iss` do token precisa ser
-      # a key de um jwt_secret de consumidor.
-      - name: jwt
-        config:
-          key_claim_name: iss
-          claims_to_verify:
-            - exp
-
-      # Remove qualquer identidade vinda do cliente e reinjeta a confiável.
-      # X-Consumer-Custom-ID é adicionado pelo Kong ao autenticar o consumidor.
-      # Header com hífen exige colchetes; `$(headers.x-consumer-custom-id)` é
-      # interpretado como aritmética e derruba o plugin.
-      - name: request-transformer
-        config:
-          remove:
-            headers:
-              - x-tenant
-              - x-caller
-              - x-version
-          add:
-            headers:
-              - "x-tenant:$(headers['x-consumer-custom-id'])"
-              - "x-caller:kong"
 
       - name: rate-limiting
         config:

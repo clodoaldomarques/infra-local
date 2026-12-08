@@ -5,7 +5,8 @@ metadata:
   labels:
     com.job.service: otel
 spec:
-  type: NodePort
+  # Consumido apenas dentro do cluster (apps, k6, Prometheus).
+  type: ClusterIP
   selector:
     app: otel
   ports:
@@ -18,4 +19,3 @@ spec:
   - name: metrics
     port: 8889
     targetPort: 8889
-    nodePort: 30005

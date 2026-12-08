@@ -11,9 +11,5 @@ spec:
       name: edge
       targetPort: 4566
       nodePort: 30002
-    - port: 4571
-      name: es
-      targetPort: 4571
-      nodePort: 30003
   selector:
     com.job.service: localstack
