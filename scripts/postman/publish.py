@@ -75,6 +75,11 @@ def call(method: str, path: str, key: str, payload: dict[str, Any] | None = None
                 time.sleep(float(error.headers.get("Retry-After", "2")))
                 continue
             raise SystemExit(f"{method} {path} -> {error.code}\n{detail}") from error
+        except (TimeoutError, urllib.error.URLError, ConnectionError, OSError) as error:
+            if attempt < 3:
+                time.sleep(2 * (attempt + 1))
+                continue
+            raise SystemExit(f"{method} {path} falhou após retries: {error}") from error
     raise SystemExit(f"{method} {path} falhou após retries")
 
 

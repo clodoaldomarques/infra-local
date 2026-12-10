@@ -9,7 +9,11 @@ data:
     # Kong DB-less (declarativo) para o lab no Minikube.
     #
     # Fluxo:
-    #   cliente --(JWT)--> Kong :30080 --> services do cluster (default)
+    #   cliente --(JWT)--> Kong :30080/<serviço> --> service do cluster (default)
+    #
+    # Cada serviço tem um prefixo de rota estável. O strip_path remove apenas
+    # esse prefixo, então o upstream continua recebendo o path original:
+    #   :30080/ledger-events/v1/ledger/events -> ledger-events:5001/v1/ledger/events
     #
     # O Kong valida a assinatura/expiração do JWT, remove headers de identidade
     # enviados pelo cliente e injeta o x-tenant confiável a partir do consumidor
@@ -44,8 +48,8 @@ data:
         routes:
           - name: accounts
             paths:
-              - /v1/balances/accounts
-            strip_path: false
+              - /balances-api
+            strip_path: true
         plugins:
           # Valida a assinatura e a expiração do JWT. O `iss` do token precisa
           # ser a key de um jwt_secret de consumidor.
@@ -75,9 +79,8 @@ data:
         routes:
           - name: ledger-config
             paths:
-              - /v1/ledger/config
-              - /v1/ledger/org
-            strip_path: false
+              - /ledger-config
+            strip_path: true
         plugins:
           - name: jwt
             config:
@@ -101,8 +104,8 @@ data:
         routes:
           - name: ledger-events
             paths:
-              - /v1/ledger/events
-            strip_path: false
+              - /ledger-events
+            strip_path: true
         plugins:
           - name: jwt
             config:
@@ -126,8 +129,8 @@ data:
         routes:
           - name: auth-token
             paths:
-              - /v1/auth/token
-            strip_path: false
+              - /auth-api
+            strip_path: true
         # Sem jwt: esta rota emite o token que autentica as demais.
 
     plugins:

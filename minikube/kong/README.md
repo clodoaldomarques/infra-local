@@ -11,15 +11,20 @@ cliente --(Authorization: Bearer <jwt>)--> Kong :30080
                                               │  request-transformer: remove x-tenant do cliente
                                               │                       injeta x-tenant = custom_id
                                               ▼
-                     balances-app-service:5002  (/v1/balances/accounts)
-                     ledger-config:5000         (/v1/ledger/config, /v1/ledger/org)
-                     ledger-events:5001         (/v1/ledger/events)
+                     /balances-api/*    -> balances-app-service:5002
+                     /ledger-config/*   -> ledger-config:5000
+                     /ledger-events/*   -> ledger-events:5001
 
-cliente --(client_id + client_secret)-----> Kong :30080 /v1/auth/token
+cliente --(client_id + client_secret)-----> Kong :30080/auth-api/v1/auth/token
                                               │  sem jwt (emite o primeiro token)
                                               ▼
-                     auth-api:5003              (POST /v1/auth/token)
+                     /auth-api/*        -> auth-api:5003
 ```
+
+Cada rota tem um prefixo de serviço (`/auth-api`, `/balances-api`,
+`/ledger-config`, `/ledger-events`). O `strip_path: true` remove só esse prefixo,
+então o upstream recebe o path original — por exemplo,
+`/ledger-events/v1/ledger/events` chega em `ledger-events:5001/v1/ledger/events`.
 
 ## Aplicar
 
@@ -58,7 +63,7 @@ TOKEN=$(./scripts/kong/gen-token.sh)
 TOKEN2=$(./scripts/kong/gen-token.sh TN-87654321 super-secret-demo)
 
 # via auth-api (quando estiver no cluster); rota pública no Kong, sem JWT
-TOKEN=$(curl -s -X POST "http://$(minikube ip):30080/v1/auth/token" \
+TOKEN=$(curl -s -X POST "http://$(minikube ip):30080/auth-api/v1/auth/token" \
   -H 'Content-Type: application/json' \
   -d '{"client_id":"demo-client","client_secret":"demo-secret"}' | jq -r .access_token)
 ```
@@ -79,23 +84,23 @@ credenciais são de demonstração e estão versionadas; não reutilize fora do 
 BASE=http://$(minikube ip):30080
 
 # 1) sem token -> 401 do Kong
-curl -i -X POST "$BASE/v1/balances/accounts" -H 'Content-Type: application/json' -d '{}'
+curl -i -X POST "$BASE/balances-api/v1/balances/accounts" -H 'Content-Type: application/json' -d '{}'
 
 # 2) com token -> chega ao serviço com x-tenant do consumidor
-curl -i -X POST "$BASE/v1/balances/accounts" \
+curl -i -X POST "$BASE/balances-api/v1/balances/accounts" \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{"account_id":1,"org_id":"TN-12345678","limits":{"max_limit":100,"total_limit":100,"overdraft_limit":10},"balances":{"available":100,"savings":0,"blocked":0}}'
 
 # 3) forjando o tenant -> o Kong remove e reinjeta o do token
-curl -i -X POST "$BASE/v1/balances/accounts" \
+curl -i -X POST "$BASE/balances-api/v1/balances/accounts" \
   -H "Authorization: Bearer $TOKEN" \
   -H 'x-tenant: TN-ATACANTE' \
   -H 'Content-Type: application/json' \
   -d '{"account_id":1,"org_id":"TN-12345678","limits":{"max_limit":100,"total_limit":100,"overdraft_limit":10},"balances":{"available":100,"savings":0,"blocked":0}}'
 
 # 4) token do tenant 2 tentando escrever no tenant 1 -> 403 do serviço
-curl -i -X POST "$BASE/v1/balances/accounts" \
+curl -i -X POST "$BASE/balances-api/v1/balances/accounts" \
   -H "Authorization: Bearer $TOKEN2" \
   -H 'Content-Type: application/json' \
   -d '{"account_id":1,"org_id":"TN-12345678",...}'
@@ -109,9 +114,10 @@ não resolvido). Aplique os manifests de cada projeto (`scripts/k8s/`) antes.
 - **Um consumidor por tenant.** O plugin `jwt` do Kong OSS não expõe claims como
   header; o tenant só pode vir do `custom_id` do consumidor. Para muitos tenants
   isso precisa ser provisionado por automação.
-- **Um emissor de token existe.** O `auth-api` emite JWT via `POST /v1/auth/token`,
-  rota pública no Kong (sem `jwt`) para o cliente obter o primeiro token. O script
-  local continua útil para smoke tests sem subir o `auth-api`.
+- **Um emissor de token existe.** O `auth-api` emite JWT via `POST /v1/auth/token`
+  (exposto pelo Kong em `/auth-api/v1/auth/token`), rota pública sem `jwt` para
+  o cliente obter o primeiro token. O script local continua útil para smoke
+  tests sem subir o `auth-api`.
 - **Rotação/RS256.** Para produção, troque HS256 por RS256 com JWKS e um IdP,
   mantendo o mesmo contrato (`x-tenant` + `x-cid` na borda).
 - **Admin API** não deve ser exposta fora do cluster.
