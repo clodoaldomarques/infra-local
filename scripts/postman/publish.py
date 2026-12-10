@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
-"""Publica as collections geradas no workspace do Postman.
+"""Publica as collections/environments geradas no workspace do Postman.
 
 Pré-requisitos:
     POSTMAN_API_KEY=PMAK-...   (ou --key-file, ou ~/.postman_api_key)
 
 Uso:
-    python3 publish.py                 # dry-run: mostra o que faria
-    python3 publish.py --apply         # cria/atualiza collections e environment
+    python3 publish.py                       # dry-run: mostra o que faria
+    python3 publish.py --apply               # cria/atualiza
+    python3 publish.py --apply --prune       # + apaga collections extras
+    python3 publish.py --apply --prune --prune-environments
 
-O match é por nome dentro do workspace: se já existir uma collection com o
-mesmo nome, ela é atualizada (PUT); senão é criada (POST). Assim o script é
-idempotente e não duplica collections a cada execução.
+O match é por nome dentro do workspace: se já existir, atualiza (PUT); senão
+cria (POST). Assim o script é idempotente e não duplica a cada execução.
+Com --prune, o workspace passa a conter exatamente o que está em dist/.
 """
 
 from __future__ import annotations
@@ -85,16 +87,26 @@ def main() -> int:
     parser.add_argument("--apply", action="store_true", help="publica de verdade")
     parser.add_argument("--key-file", help="arquivo com a API key")
     parser.add_argument("--dist", default=str(HERE / "dist"), help="diretório gerado")
+    parser.add_argument(
+        "--prune",
+        action="store_true",
+        help="apaga collections do workspace que não estão em dist/",
+    )
+    parser.add_argument(
+        "--prune-environments",
+        action="store_true",
+        help="apaga environments do workspace que não estão em dist/",
+    )
     args = parser.parse_args()
 
     manifest = yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))
     workspace_id = manifest["workspace"]["id"]
     dist = Path(args.dist)
 
-    collections = sorted(dist.glob("*.postman_collection.json"))
-    environment = dist / "environment.postman_environment.json"
+    collections = sorted((dist / "collections").glob("*.postman_collection.json"))
+    environments = sorted((dist / "environments").glob("*.postman_environment.json"))
     if not collections:
-        sys.exit(f"Nada em {dist}. Rode generate.py primeiro.")
+        sys.exit(f"Nada em {dist / 'collections'}. Rode generate.py primeiro.")
 
     key = load_key(args)
     remote_collections = index_by_name(
@@ -107,20 +119,26 @@ def main() -> int:
     print(f"Workspace: {manifest['workspace']['name']} ({workspace_id})")
     print(f"API key: {key[:8]}…{key[-4:]}")
 
-    actions: list[tuple[str, str, str, dict[str, Any]]] = []
+    actions: list[tuple[str, str, str, dict[str, Any] | None]] = []
+    local_collection_names: set[str] = set()
     for path in collections:
         data = json.loads(path.read_text(encoding="utf-8"))
         name = data["info"]["name"]
+        local_collection_names.add(name)
         if name in remote_collections:
-            actions.append(("PUT", f"/collections/{remote_collections[name]['uid']}", name, {"collection": data}))
+            actions.append(
+                ("PUT", f"/collections/{remote_collections[name]['uid']}", name, {"collection": data})
+            )
         else:
             actions.append(
                 ("POST", f"/collections?workspace={workspace_id}", name, {"collection": data})
             )
 
-    if environment.is_file():
-        data = json.loads(environment.read_text(encoding="utf-8"))
+    local_environment_names: set[str] = set()
+    for path in environments:
+        data = json.loads(path.read_text(encoding="utf-8"))
         name = data["name"]
+        local_environment_names.add(name)
         if name in remote_environments:
             actions.append(
                 ("PUT", f"/environments/{remote_environments[name]['uid']}", name, {"environment": data})
@@ -130,8 +148,18 @@ def main() -> int:
                 ("POST", f"/environments?workspace={workspace_id}", name, {"environment": data})
             )
 
-    for method, path, name, _ in actions:
-        print(f"  {'update' if method == 'PUT' else 'create':6} {name}")
+    if args.prune:
+        for name, item in remote_collections.items():
+            if name not in local_collection_names:
+                actions.append(("DELETE", f"/collections/{item['uid']}", name, None))
+    if args.prune_environments:
+        for name, item in remote_environments.items():
+            if name not in local_environment_names:
+                actions.append(("DELETE", f"/environments/{item['uid']}", name, None))
+
+    symbols = {"POST": "create", "PUT": "update", "DELETE": "delete"}
+    for method, _, name, _ in actions:
+        print(f"  {symbols[method]:6} {name}")
 
     if not args.apply:
         print("\nDry-run. Rode com --apply para publicar.")
@@ -140,7 +168,7 @@ def main() -> int:
     for method, path, name, payload in actions:
         result = call(method, path, key, payload)
         uid = (result.get("collection") or result.get("environment") or {}).get("uid", "")
-        print(f"  ok  {name} {uid}")
+        print(f"  ok  {symbols[method]:6} {name} {uid}")
     print("\nPublicado.")
     return 0
 

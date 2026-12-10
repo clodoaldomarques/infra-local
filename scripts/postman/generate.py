@@ -283,11 +283,19 @@ def build_request(
     params = operation_parameters(spec, path_item, operation)
     url, _ = request_url(base_var, path, params)
 
+    security = operation.get("security", spec.get("security") or [])
+    use_bearer = any("bearerAuth" in requirement for requirement in (security or []))
+
     headers: list[dict[str, Any]] = [
         {"key": "Accept", "value": "application/json"},
     ]
     if json_body_example(spec, operation) is not None:
         headers.append({"key": "Content-Type", "value": "application/json"})
+    if use_bearer:
+        # Necessário ao chamar o serviço direto (Docker/sem Kong). O Kong
+        # remove este header e reinjeta o valor confiável, então é seguro
+        # enviá-lo também pela borda.
+        headers.append({"key": "x-tenant", "value": "{{tenantId}}"})
 
     # x-tenant/x-cid são injetados pelo Kong; não os enviamos por padrão.
     for param in params:
@@ -308,9 +316,6 @@ def build_request(
             "raw": json.dumps(example, indent=2, ensure_ascii=False),
             "options": {"raw": {"language": "json"}},
         }
-
-    security = operation.get("security", spec.get("security") or [])
-    use_bearer = any("bearerAuth" in requirement for requirement in (security or []))
 
     request: dict[str, Any] = {
         "method": method.upper(),
@@ -420,16 +425,15 @@ def build_collection(
     return collection
 
 
-def build_environment(
-    name: str, values: dict[str, Any]
-) -> dict[str, Any]:
+def build_environment(name: str, values: dict[str, Any]) -> dict[str, Any]:
+    secret_keys = {"token", "clientSecret", "clientSecret2"}
     return {
         "name": name,
         "values": [
             {
                 "key": key,
                 "value": str(value),
-                "type": "secret" if key in {"token"} else "default",
+                "type": "secret" if key in secret_keys else "default",
                 "enabled": True,
             }
             for key, value in values.items()
@@ -444,32 +448,39 @@ def main() -> int:
     args = parser.parse_args()
 
     manifest = yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))
-    values = manifest.get("values") or {}
-    out_dir = Path(args.out)
-    out_dir.mkdir(parents=True, exist_ok=True)
+    shared = manifest.get("shared") or {}
+    environments = manifest.get("environments") or []
+    if not environments:
+        sys.exit("services.yaml não define nenhum environment")
+    default_values = {**shared, **environments[0].get("values", {})}
 
-    generated: list[Path] = []
+    out_dir = Path(args.out)
+    collections_dir = out_dir / "collections"
+    environments_dir = out_dir / "environments"
+    collections_dir.mkdir(parents=True, exist_ok=True)
+    environments_dir.mkdir(parents=True, exist_ok=True)
+
     for service in manifest["services"]:
         spec_path = (HERE / service["openapi"]).resolve()
         spec = yaml.safe_load(spec_path.read_text(encoding="utf-8"))
-        collection = build_collection(spec, service, values)
-        target = out_dir / f"{service['key']}.postman_collection.json"
+        collection = build_collection(spec, service, default_values)
+        target = collections_dir / f"{service['key']}.postman_collection.json"
         target.write_text(
             json.dumps(collection, indent=2, ensure_ascii=False) + "\n",
             encoding="utf-8",
         )
         requests = sum(len(folder["item"]) for folder in collection["item"])
-        print(f"  {target.name}: {len(collection['item'])} pastas, {requests} requests")
-        generated.append(target)
+        print(f"  {target.relative_to(out_dir)}: {len(collection['item'])} pastas, {requests} requests")
 
-    env = build_environment(
-        (manifest.get("environment") or {}).get("name", "Environment"), values
-    )
-    env_path = out_dir / "environment.postman_environment.json"
-    env_path.write_text(
-        json.dumps(env, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
-    )
-    print(f"  {env_path.name}: {len(env['values'])} variáveis")
+    for env_spec in environments:
+        values = {**shared, **env_spec.get("values", {})}
+        env = build_environment(env_spec["name"], values)
+        target = environments_dir / f"environment.{env_spec['key']}.postman_environment.json"
+        target.write_text(
+            json.dumps(env, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+        )
+        print(f"  {target.relative_to(out_dir)}: {len(env['values'])} variáveis")
+
     print(f"\nGerado em {out_dir}")
     return 0
 

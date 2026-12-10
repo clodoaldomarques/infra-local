@@ -1,18 +1,14 @@
 # Catálogo das aplicações que geram collections do Postman.
 #
 # A fonte de verdade continua sendo o api/openapi.yaml de cada repo.
-# Este arquivo só diz onde o spec está e quais variáveis de ambiente a
-# collection deve usar. Nada de JSON de collection versionado.
+# Este arquivo só diz onde o spec está, quais variáveis a collection usa e
+# quais environments são gerados. Nada de JSON de collection versionado.
 workspace:
   name: "Projetos de API's Rest de Estudos"
   id: "90133762-5a0f-46e9-818a-77977d12a3c2"
 
-environment:
-  name: "Lab Minikube"
-
-# Valores padrão do environment gerado. Ajuste aqui (ou sobrescreva no
-# Postman) quando as portas/hosts do lab mudarem.
-values:
+# Valores comuns a todos os environments. Sobrescreva no Postman quando quiser.
+shared:
   token: ""
   tenantId: "TN-12345678"
   tenantId2: "TN-87654321"
@@ -20,17 +16,39 @@ values:
   clientSecret: "demo-secret"
   clientId2: "demo-client-2"
   clientSecret2: "demo-secret-2"
-  authApiBaseUrl: "http://localhost:30080"
-  authApiDirectUrl: "http://localhost:5003"
-  balancesApiBaseUrl: "http://localhost:30080"
-  balancesApiDirectUrl: "http://localhost:5002"
-  ledgerConfigApiBaseUrl: "http://localhost:30080"
-  ledgerConfigApiDirectUrl: "http://localhost:5000"
-  ledgerEventsApiBaseUrl: "http://localhost:30080"
-  ledgerEventsApiDirectUrl: "http://localhost:5001"
-  balancesWorkerBaseUrl: "http://localhost:5000"
-  ledgerWorkerBaseUrl: "http://localhost:5002"
-  codeReviewAgentBaseUrl: "http://localhost:8080"
+
+# Environments publicados no workspace. O primeiro é o padrão sugerido.
+environments:
+  - key: minikube
+    name: "Lab Minikube"
+    values:
+      authApiBaseUrl: "http://localhost:30080"
+      authApiDirectUrl: "http://localhost:5003"
+      balancesApiBaseUrl: "http://localhost:30080"
+      balancesApiDirectUrl: "http://localhost:5002"
+      ledgerConfigApiBaseUrl: "http://localhost:30080"
+      ledgerConfigApiDirectUrl: "http://localhost:5000"
+      ledgerEventsApiBaseUrl: "http://localhost:30080"
+      ledgerEventsApiDirectUrl: "http://localhost:5001"
+      balancesWorkerBaseUrl: "http://localhost:5000"
+      ledgerWorkerBaseUrl: "http://localhost:5002"
+      codeReviewAgentBaseUrl: "http://localhost:8080"
+
+  - key: docker
+    name: "Lab Docker"
+    values:
+      # docker-compose expõe cada serviço direto no host; não há Kong.
+      authApiBaseUrl: "http://localhost:5003"
+      authApiDirectUrl: "http://localhost:5003"
+      balancesApiBaseUrl: "http://localhost:5002"
+      balancesApiDirectUrl: "http://localhost:5002"
+      ledgerConfigApiBaseUrl: "http://localhost:5000"
+      ledgerConfigApiDirectUrl: "http://localhost:5000"
+      ledgerEventsApiBaseUrl: "http://localhost:5001"
+      ledgerEventsApiDirectUrl: "http://localhost:5001"
+      balancesWorkerBaseUrl: "http://localhost:5000"
+      ledgerWorkerBaseUrl: "http://localhost:5002"
+      codeReviewAgentBaseUrl: "http://localhost:8080"
 
 services:
   - key: auth-api
