@@ -47,9 +47,10 @@ app desktop; ele não funciona na API pública).
 `generate.py` produz dois environments com as mesmas variáveis, para você só
 trocar no seletor do Postman:
 
-- **Lab Minikube** (padrão): tudo pela borda do Kong em `http://localhost:30080`,
-  com um prefixo por serviço (`/auth-api`, `/balances-api`, `/ledger-config`,
-  `/ledger-events`); endpoints de `health` e workers usam a porta direta.
+- **Lab Minikube** (padrão): Kong no node `192.168.67.2:30080`, com um prefixo
+  por serviço (`/auth-api`, `/balances-api`, `/ledger-config`,
+  `/ledger-events`). Endpoints de `health` e workers continuam em `localhost`
+  (portas diretas via port-forward/`make run`), pois são `ClusterIP`.
 - **Lab Docker**: cada `docker-compose` expõe o serviço direto no host
   (`auth-api:5003`, `balances-api:5002`, `ledger-config:5000`,
   `ledger-events:5001`, workers `5000/5002`, `codereview-agent:8080`).

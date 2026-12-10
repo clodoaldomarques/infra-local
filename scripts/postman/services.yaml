@@ -22,13 +22,14 @@ environments:
   - key: minikube
     name: "Lab Minikube"
     values:
-      authApiBaseUrl: "http://localhost:30080/auth-api"
+      # IP do node do Minikube (NodePort do Kong).
+      authApiBaseUrl: "http://192.168.67.2:30080/auth-api"
       authApiDirectUrl: "http://localhost:5003"
-      balancesApiBaseUrl: "http://localhost:30080/balances-api"
+      balancesApiBaseUrl: "http://192.168.67.2:30080/balances-api"
       balancesApiDirectUrl: "http://localhost:5002"
-      ledgerConfigApiBaseUrl: "http://localhost:30080/ledger-config"
+      ledgerConfigApiBaseUrl: "http://192.168.67.2:30080/ledger-config"
       ledgerConfigApiDirectUrl: "http://localhost:5000"
-      ledgerEventsApiBaseUrl: "http://localhost:30080/ledger-events"
+      ledgerEventsApiBaseUrl: "http://192.168.67.2:30080/ledger-events"
       ledgerEventsApiDirectUrl: "http://localhost:5001"
       balancesWorkerBaseUrl: "http://localhost:5000"
       ledgerWorkerBaseUrl: "http://localhost:5002"
