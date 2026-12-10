@@ -1,0 +1,63 @@
+openapi: 3.0.3
+info:
+  title: Code Review Agent
+  version: 1.0.0-as-is
+  summary: Revisão de código Go assistida por um LLM local (Ollama).
+  description: >-
+    Contrato derivado de main.go (POST /review). O serviço recebe código-fonte,
+    monta um prompt e devolve a revisão gerada pelo modelo local. Não há
+    autenticação nem health check implementados.
+  contact:
+    name: Clodoaldo Marques
+    url: https://github.com/clodoaldomarques/codereview-agent
+servers:
+  - url: http://localhost:8080
+    description: Serviço direto (go run .)
+paths:
+  /review:
+    post:
+      tags:
+        - review
+      operationId: reviewCode
+      summary: Revisa um trecho de código Go
+      description: >-
+        Envia o código para o Ollama (modelo qwen2.5-coder:1.5b) e devolve a
+        sugestão de melhoria ou o teste unitário gerado.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - code
+              properties:
+                code:
+                  type: string
+                language:
+                  type: string
+            example:
+              code: |-
+                package main
+
+                func Sum(a, b int) int {
+                    return a + b
+                }
+              language: go
+      responses:
+        '200':
+          description: Revisão gerada
+          content:
+            application/json:
+              example:
+                review: "Sugestões: ..."
+        '400':
+          description: JSON inválido
+          content:
+            text/plain:
+              example: "Invalid request\n"
+        '500':
+          description: Falha ao chamar o Ollama
+          content:
+            text/plain:
+              example: "AI Error\n"
