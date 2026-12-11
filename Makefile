@@ -3,7 +3,7 @@
 	kong-config kong-reload kong-logs k6-config k6-run k6-logs k6-stop k6-destroy k6-reload
 
 # Repos de aplicação aplicados por `make apps` (somente os que estiverem no workspace).
-APPS ?= auth-api ledger-config ledger-events balances-api ledger-worker
+APPS ?= auth-api ledger-config ledger-events balances-api balances-worker ledger-worker
 # Segredo HS256 compartilhado com o Kong; sobrescreva com JWT_SECRET=... se necessário.
 JWT_SECRET ?= super-secret-demo
 LOCALSTACK_DEPLOYMENT ?= deployment/localstack

@@ -74,6 +74,31 @@ data:
                   - "x-tenant:$(headers['x-consumer-custom-id'])"
                   - "x-caller:kong"
 
+      - name: balances-worker
+        url: http://balances-worker:5000
+        routes:
+          - name: balances-worker
+            paths:
+              - /balances-worker
+            strip_path: true
+        plugins:
+          - name: jwt
+            config:
+              key_claim_name: iss
+              claims_to_verify:
+                - exp
+          - name: request-transformer
+            config:
+              remove:
+                headers:
+                  - x-tenant
+                  - x-caller
+                  - x-version
+              add:
+                headers:
+                  - "x-tenant:$(headers['x-consumer-custom-id'])"
+                  - "x-caller:kong"
+
       - name: ledger-config
         url: http://ledger-config:5000
         routes:

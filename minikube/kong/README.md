@@ -12,6 +12,7 @@ cliente --(Authorization: Bearer <jwt>)--> Kong :30080
                                               │                       injeta x-tenant = custom_id
                                               ▼
                      /balances-api/*    -> balances-app-service:5002
+                     /balances-worker/* -> balances-worker:5000
                      /ledger-config/*   -> ledger-config:5000
                      /ledger-events/*   -> ledger-events:5001
 
@@ -104,6 +105,13 @@ curl -i -X POST "$BASE/balances-api/v1/balances/accounts" \
   -H "Authorization: Bearer $TOKEN2" \
   -H 'Content-Type: application/json' \
   -d '{"account_id":1,"org_id":"TN-12345678",...}'
+
+# 5) consulta de saldo diário do próprio tenant
+curl -i "$BASE/balances-worker/v1/balances/daily?account_id=1&from=2024-12-01&to=2024-12-05" \
+  -H "Authorization: Bearer $TOKEN"
+
+# 6) sem token -> 401 do Kong, sem chegar ao worker
+curl -i "$BASE/balances-worker/v1/balances/daily?account_id=1&from=2024-12-01&to=2024-12-05"
 ```
 
 Se os serviços ainda não estiverem no cluster, o Kong responde `503` (upstream
