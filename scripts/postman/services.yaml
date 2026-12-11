@@ -31,7 +31,8 @@ environments:
       ledgerConfigApiDirectUrl: "http://localhost:5000"
       ledgerEventsApiBaseUrl: "http://192.168.67.2:30080/ledger-events"
       ledgerEventsApiDirectUrl: "http://localhost:5001"
-      balancesWorkerBaseUrl: "http://localhost:5000"
+      balancesWorkerBaseUrl: "http://192.168.67.2:30080/balances-worker"
+      balancesWorkerDirectUrl: "http://localhost:5000"
       ledgerWorkerBaseUrl: "http://localhost:5002"
       codeReviewAgentBaseUrl: "http://localhost:8080"
 
@@ -48,6 +49,7 @@ environments:
       ledgerEventsApiBaseUrl: "http://localhost:5001"
       ledgerEventsApiDirectUrl: "http://localhost:5001"
       balancesWorkerBaseUrl: "http://localhost:5000"
+      balancesWorkerDirectUrl: "http://localhost:5000"
       ledgerWorkerBaseUrl: "http://localhost:5002"
       codeReviewAgentBaseUrl: "http://localhost:8080"
 
@@ -75,7 +77,7 @@ services:
   - key: balances-worker
     openapi: ../../../balances-worker/api/openapi.yaml
     baseUrlVar: balancesWorkerBaseUrl
-    directUrlVar: balancesWorkerBaseUrl
+    directUrlVar: balancesWorkerDirectUrl
 
   - key: ledger-worker
     openapi: ../../../ledger-worker/api/openapi.yaml
