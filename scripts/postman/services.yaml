@@ -31,7 +31,7 @@ environments:
       ledgerConfigApiDirectUrl: "http://localhost:5000"
       ledgerEventsApiBaseUrl: "http://192.168.67.2:30080/ledger-events"
       ledgerEventsApiDirectUrl: "http://localhost:5001"
-      balancesWorkerBaseUrl: "http://192.168.67.2:30080/balances-worker"
+      balancesWorkerBaseUrl: "http://localhost:5000"
       balancesWorkerDirectUrl: "http://localhost:5000"
       ledgerWorkerBaseUrl: "http://localhost:5002"
       codeReviewAgentBaseUrl: "http://localhost:8080"

@@ -48,8 +48,8 @@ app desktop; ele não funciona na API pública).
 trocar no seletor do Postman:
 
 - **Lab Minikube** (padrão): Kong no node `192.168.67.2:30080`, com um prefixo
-  por serviço (`/auth-api`, `/balances-api`, `/balances-worker`,
-  `/ledger-config`, `/ledger-events`). Endpoints de `health` continuam em
+  por serviço (`/auth-api`, `/balances-api`, `/ledger-config`,
+  `/ledger-events`). Endpoints de `health` continuam em
   `localhost` (portas diretas via port-forward/`make run`), pois os Services
   são `ClusterIP`.
 - **Lab Docker**: cada `docker-compose` expõe o serviço direto no host
@@ -67,7 +67,7 @@ Variáveis disponíveis:
 | `clientId2` / `clientSecret2` | Credenciais do segundo tenant |
 | `*ApiBaseUrl` | URL de negócio (Kong no Minikube, direta no Docker) |
 | `*ApiDirectUrl` | URL direta do serviço, usada por `health` |
-| `balancesWorkerDirectUrl` | URL direta do worker (`localhost:5000`) para o health no Minikube |
+| `balancesWorkerDirectUrl` | URL direta do worker (`localhost:5000`) para o health; o worker não tem rota no Kong |
 
 Todos os requests autenticados enviam `x-tenant: {{tenantId}}`. Pelo Kong esse
 header é removido e reinjetado a partir do JWT; no Docker ele é obrigatório,
