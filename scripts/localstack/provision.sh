@@ -98,6 +98,59 @@ JSON
     --table-name ConfigTable \
     --item "$ledger_item" >/dev/null
   log "seed ConfigTable ledger-101 ok"
+
+  seed_balance_config_items "$now"
+}
+
+# Configs de teste para as chaves emitidas pela balances-api em impacts[].balance.
+# O ledger-worker envia Amounts.<balance> (available, savings, blocked), então
+# cada chave recebe um processing_code próprio para gerar lançamentos nos testes.
+seed_balance_config_items() {
+  local now="$1" code balance description ledger_item
+
+  seed_balance_config_item() {
+    code="$1"
+    balance="$2"
+    description="$3"
+
+    ledger_item=$(cat <<JSON
+{
+  "config_id": {"S": "ledger-$code"},
+  "filters": {"S": "TENANT#LEDGER#PROGRAMID#0000#EVENTTYPEID#$code"},
+  "org_id": {"S": "LEDGER"},
+  "description": {"S": "$description"},
+  "level": {"S": "platform"},
+  "enable": {"BOOL": true},
+  "version": {"N": "3"},
+  "processing_code": {"S": "$code"},
+  "created_at": {"S": "$now"},
+  "updated_at": {"S": "$now"},
+  "scripts": {"L": [
+    {"M": {
+      "expression": {"S": "Amounts.$balance"},
+      "script_id": {"N": "$code"},
+      "description": {"S": "$description - regular"},
+      "flow": {"S": "regular"}
+    }},
+    {"M": {
+      "expression": {"S": "Amounts.$balance"},
+      "script_id": {"N": "$code"},
+      "description": {"S": "$description - migration"},
+      "flow": {"S": "migration"}
+    }}
+  ]}
+}
+JSON
+)
+    awslocal dynamodb put-item \
+      --table-name ConfigTable \
+      --item "$ledger_item" >/dev/null
+    log "seed ConfigTable ledger-$code ok"
+  }
+
+  seed_balance_config_item "201" "available" "Saldo disponível"
+  seed_balance_config_item "202" "savings" "Saldo poupança"
+  seed_balance_config_item "203" "blocked" "Saldo bloqueado"
 }
 
 # ---------------------------------------------------------------------------
@@ -121,17 +174,30 @@ queue_arn() {
 }
 
 ensure_subscription() {
-  local topic="$1" queue="$2" label="$3" existing
+  local topic="$1" queue="$2" label="$3" attributes="${4:-}" existing
   existing=$(awslocal sns list-subscriptions-by-topic \
     --topic-arn "$topic" \
     --query "Subscriptions[?Endpoint=='$queue'].SubscriptionArn" \
     --output text)
 
+  if [ -n "$existing" ] && [ "$existing" != "None" ] && [ -n "$attributes" ]; then
+    awslocal sns unsubscribe --subscription-arn "$existing" >/dev/null
+    existing=""
+  fi
+
   if [ -z "$existing" ] || [ "$existing" = "None" ]; then
-    awslocal sns subscribe \
-      --topic-arn "$topic" \
-      --protocol sqs \
-      --notification-endpoint "$queue" >/dev/null
+    if [ -n "$attributes" ]; then
+      awslocal sns subscribe \
+        --topic-arn "$topic" \
+        --protocol sqs \
+        --notification-endpoint "$queue" \
+        --attributes "$attributes" >/dev/null
+    else
+      awslocal sns subscribe \
+        --topic-arn "$topic" \
+        --protocol sqs \
+        --notification-endpoint "$queue" >/dev/null
+    fi
     log "subscription $label criada"
   else
     log "subscription $label ok"
@@ -178,6 +244,7 @@ main() {
   log "redrive balance-sqs-queue -> balance-sqs-dlq-queue ok"
 
   ensure_subscription "$balances_topic" "$(queue_arn "$balances_queue")" "balances-sns-topic -> balances-sqs-queue"
+  ensure_subscription "$balances_topic" "$(queue_arn "$balance_queue")" "balances-sns-topic -> balance-sqs-queue" '{"FilterPolicy":"{\"event_type\":[\"process_entry\"]}","FilterPolicyScope":"MessageBody"}'
   ensure_subscription "$config_topic" "$(queue_arn "$script_queue")" "config-sns-topic -> script-sqs-queue"
 
   log "recursos prontos (account $ACCOUNT_ID, region $REGION)"

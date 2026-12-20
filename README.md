@@ -104,10 +104,10 @@ The ready-script in `minikube/localstack/configmap.yaml` only creates the S3 buc
 
 | Type | Resources |
 |---|---|
-| DynamoDB | `ConfigTable` (+ `GSI-Index`, item `ledger-101`), `AuthTenants` |
+| DynamoDB | `ConfigTable` (+ `GSI-Index`, itens `ledger-101` e `ledger-201..203` para `Amounts.available`/`savings`/`blocked`), `AuthTenants` |
 | SNS | `balances-sns-topic`, `config-sns-topic`, `events-sns-topic` |
 | SQS | `balances-sqs-queue`, `script-sqs-queue`, `balance-sqs-queue`, `balance-sqs-dlq-queue` (redrive 10) |
-| Subscriptions | `balances-sns-topic` → `balances-sqs-queue`, `config-sns-topic` → `script-sqs-queue` |
+| Subscriptions | `balances-sns-topic` → `balances-sqs-queue` e `balance-sqs-queue` (envelope SNS, filtro `process_entry` no corpo), `config-sns-topic` → `script-sqs-queue` |
 
 The script is idempotent (`describe-table`/`create-queue`/`list-subscriptions` guards), so running it repeatedly neither fails nor duplicates resources. LocalStack community does not persist DynamoDB/SQS/SNS state across restarts, which is why `make up` re-provisions every time. `make verify-resources` checks that everything exists and exits non-zero otherwise.
 

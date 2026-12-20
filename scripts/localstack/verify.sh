@@ -67,6 +67,7 @@ check_queue script-sqs-queue
 check_queue balance-sqs-queue
 check_queue balance-sqs-dlq-queue
 check_subscription balances-sns-topic balances-sqs-queue
+check_subscription balances-sns-topic balance-sqs-queue
 check_subscription config-sns-topic script-sqs-queue
 
 if [ "$missing" -ne 0 ]; then

@@ -12,7 +12,7 @@ data:
   TEST_ORG_ID: "TN-k6-load-test"
   TEST_ACCOUNT_ID: "100000"
   TEST_PROGRAM_ID: "12252"
-  TEST_PROCESSING_CODE: "101"
+  TEST_PROCESSING_CODE: "201"
 
 ---
 apiVersion: v1
@@ -38,49 +38,31 @@ data:
 
     function buildMessage() {
       const id = `${__VU}-${__ITER}-${Date.now()}`;
+      const now = new Date().toISOString();
 
       return {
-        org_id: __ENV.TEST_ORG_ID || 'TN-k6-load-test',
-        account_id: Number(__ENV.TEST_ACCOUNT_ID || 100000),
-        accounting_date: new Date().toISOString().slice(0, 10),
-        amount: [
-          {
-            currency: 'BRL',
-            value: 1250.75,
-            description: 'TRANSACTION_AMOUNT',
-          },
-        ],
-        authorization: {
-          type: 'VISA',
-          id: Number(id.replace(/-/g, '').slice(-8)),
-          principal_amount: 1250.75,
-          currency: 'BRL',
+        event_id: `k6-${id}`,
+        event_type: 'process_entry',
+        event_data: {
+          account_id: Number(__ENV.TEST_ACCOUNT_ID || 100000),
+          org_id: __ENV.TEST_ORG_ID || 'TN-k6-load-test',
+          correlation_id: `k6-${id}`,
+          processing_code: __ENV.TEST_PROCESSING_CODE || '201',
+          program_id: Number(__ENV.TEST_PROGRAM_ID || 12252),
+          impacts: [
+            {
+              balance: 'available',
+              operation: 'DEBIT',
+              amount: 1250.75,
+              rules: ['consider_available_balance'],
+            },
+          ],
+          limits: {},
+          balances: {},
+          version: 1,
+          created_at: now,
         },
-        correlation_id: `k6-${id}`,
-        event_date: new Date().toISOString(),
-        event_datetime: new Date().toISOString(),
-        id: Number(id.replace(/-/g, '').slice(-8)),
-        program: {
-          id: Number(__ENV.TEST_PROGRAM_ID || 12252),
-          name: 'K6 Load Test',
-          type: 'CREDIT',
-        },
-        transaction_type: {
-          id: 100000,
-          description: 'COMPRA A VISTA',
-          is_credit: false,
-          statement_post: true,
-        },
-        processing_code: __ENV.TEST_PROCESSING_CODE || '101',
-        processing_description: 'DEBIT PURCHASE',
-        rates: [],
-        tax: [
-          {
-            type: 'IOF',
-            value: 6.25,
-          },
-        ],
-        created_at: new Date().toISOString(),
+        event_date: now,
       };
     }
 
@@ -135,6 +117,15 @@ data:
       console.log(`org de teste ${orgID} pronta para o teste k6`);
     }
 
+    function buildSNSEnvelope() {
+      return {
+        Type: 'Notification',
+        MessageId: `k6-sns-${Date.now()}`,
+        TopicArn: 'arn:aws:sns:us-east-1:000000000000:balances-sns-topic',
+        Message: JSON.stringify(buildMessage()),
+      };
+    }
+
     export default async function () {
       const startedAt = Date.now();
       let response;
@@ -142,7 +133,7 @@ data:
       try {
         response = await sqs.sendMessage(
           __ENV.SQS_QUEUE_URL || 'http://localstack:4566/000000000000/balance-sqs-queue',
-          JSON.stringify(buildMessage()),
+          JSON.stringify(buildSNSEnvelope()),
         );
       } catch (error) {
         errorRate.add(1);
