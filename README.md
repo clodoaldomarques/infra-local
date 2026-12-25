@@ -6,7 +6,7 @@
 
 Infra Local is a reusable local development environment that centralizes the shared infrastructure used by backend services and distributed applications.
 
-It runs on Minikube and brings together databases, AWS-compatible services, caching, API mocking, observability, load testing and a local model runtime. The goal is to avoid duplicating infrastructure configuration across individual application repositories and to provide a consistent environment for developing and testing distributed systems.
+It runs on Minikube and brings together databases, AWS-compatible services, caching, API mocking, a Kong API gateway, observability, load testing and a local model runtime. The goal is to avoid duplicating infrastructure configuration across individual application repositories and to provide a consistent environment for developing and testing distributed systems.
 
 Everything is plain YAML under `minikube/<component>/`, in the `default` namespace. There is no Helm, Kustomize or Docker Compose setup.
 
@@ -16,6 +16,7 @@ Everything is plain YAML under `minikube/<component>/`, in the `default` namespa
 |---|---|---|
 | Minikube | Local Kubernetes cluster | cluster itself |
 | LocalStack | AWS-compatible services (SQS, SNS, DynamoDB, S3) | yes |
+| Kong | DB-less API gateway: JWT validation, rate limiting, `x-cid` and trusted `x-tenant` injection | yes |
 | MySQL 8.0 | Relational database (`balances`, `ledger`) | yes |
 | Redis | In-memory store / cache | yes |
 | MockServer | HTTP service mocking | yes |
@@ -41,7 +42,7 @@ Everything is plain YAML under `minikube/<component>/`, in the `default` namespa
  ┌──────────────────┐          ┌──────────────────┐          ┌──────────────────┐
  │ Stateful (PVCs)  │          │ AWS emulation    │          │ Tooling          │
  │ MySQL, LocalStack│          │ LocalStack       │          │ Redis, MockServer│
- │ Prometheus, Loki │          │ StackPort        │          │ Ollama*, k6*     │
+ │ Prometheus, Loki │          │ StackPort        │          │ Kong, Ollama*, k6*│
  │ Grafana          │          └──────────────────┘          └────────┬─────────┘
  └──────────────────┘                                                 │ OTLP
                                                                       ▼
@@ -81,6 +82,7 @@ All manifests live under `minikube/`:
 minikube/
 ├── grafana/        # Deployment, Service, PVC, datasource/dashboard ConfigMaps
 ├── k6/             # ConfigMaps, Deployment and Job (on demand)
+├── kong/           # DB-less Kong Deployment, ConfigMap (consumers/routes/plugins), proxy/admin Services
 ├── localstack/     # Deployment, Service, PVC, credentials, init script
 ├── loki/           # Deployment, Service, PVC, ConfigMap
 ├── mockserver/     # Deployment, Service, expectations ConfigMap
@@ -110,6 +112,35 @@ The ready-script in `minikube/localstack/configmap.yaml` only creates the S3 buc
 | Subscriptions | `balances-sns-topic` → `balances-sqs-queue` e `balance-sqs-queue` (envelope SNS, filtro `process_entry` no corpo), `config-sns-topic` → `script-sqs-queue` |
 
 The script is idempotent (`describe-table`/`create-queue`/`list-subscriptions` guards), so running it repeatedly neither fails nor duplicates resources. LocalStack community does not persist DynamoDB/SQS/SNS state across restarts, which is why `make up` re-provisions every time. `make verify-resources` checks that everything exists and exits non-zero otherwise.
+
+### Kong (DB-less gateway)
+
+`minikube/kong/` deploys Kong 3.7 in DB-less mode as the single HTTP ingress for application services. It is applied by `make apply` and listens on `kong-proxy:8000` (NodePort `30080`); the Admin API at `kong-admin:8001` is `ClusterIP` on purpose and should be reached via `kubectl port-forward`.
+
+The declarative `kong-config` ConfigMap configures:
+
+| Route prefix | Upstream | Auth |
+|---|---|---|
+| `/auth-api` | `auth-api:5003` | JWT plugin disabled so clients can obtain the first token (`POST /auth-api/v1/auth/token`) |
+| `/balances-api` | `balances-app-service:5002` | JWT + `request-transformer` |
+| `/ledger-config` | `ledger-config:5000` | JWT + `request-transformer` |
+| `/ledger-events` | `ledger-events:5001` | JWT + `request-transformer` |
+
+`strip_path: true` removes only the service prefix, so the upstream receives the original path (for example `/v1/balances/accounts`). The JWT plugin validates HS256 tokens (`iss` must match a consumer `jwt_secret` key and `exp` is verified), strips client-supplied `x-tenant`/`x-caller`/`x-version`, and injects `x-tenant` from the authenticated consumer `custom_id` plus `x-caller: kong`. Global plugins generate/propagate `x-cid` and apply rate limiting (120 requests/minute, local policy). Demo consumers `tenant-demo` (`TN-12345678`) and `tenant-demo-2` (`TN-87654321`) share the lab HS256 secret; see [`minikube/kong/README.md`](minikube/kong/README.md) for tokens, curl tests and production caveats.
+
+Kong does not hot-reload a DB-less config file: edit `minikube/kong/configmap.yaml`, then run `make kong-reload` (or `make kong-config` for manifests only). Applications remain `ClusterIP` services behind the gateway.
+
+### Postman collections (OpenAPI-first)
+
+Collections are not committed to the service repositories. `scripts/postman/generate.py` reads each service's `api/openapi.yaml` (listed in `scripts/postman/services.yaml`; `codereview-agent` uses the local `specs/codereview-agent.yaml`) and writes collections/environments to `scripts/postman/dist/` (gitignored). `scripts/postman/publish.py` then mirrors that directory into the Postman workspace **"Projetos de API's Rest de Estudos"** (`--apply --prune --prune-environments`), matching collections by name.
+
+```bash
+cd scripts/postman
+python3 generate.py
+POSTMAN_API_KEY=PMAK-... python3 publish.py --apply --prune --prune-environments
+```
+
+Two environments are generated: **Lab Minikube** (Kong at `192.168.67.2:30080`, with per-service prefixes) and **Lab Docker** (direct service ports with no gateway). The auth-token request saves `token` and `tenantId` in the environment. Full details and maintenance guidance are in [`scripts/postman/README.md`](scripts/postman/README.md).
 
 ### MySQL
 
@@ -171,6 +202,7 @@ machine.
 | Service | In-cluster address | Host access |
 |---|---|---|
 | Kong proxy | `kong-proxy:8000` | NodePort `30080` (single HTTP ingress for apps) |
+| Kong Admin API | `kong-admin:8001` | `ClusterIP` only (use `kubectl port-forward`) |
 | LocalStack | `localstack:4566` | NodePort `30002` |
 | MySQL | `mysql:3306` | NodePort `30001` |
 | Redis | `redis:6379` | NodePort `30004` |
@@ -204,7 +236,7 @@ echo "Prometheus: http://$IP:30010"
 | `make apply` | Apply localstack, stackport, mysql, redis, kong, mockserver, otel, prometheus, zipkin, loki, grafana |
 | `make provision` | (Re)create DynamoDB tables, SNS topics, SQS queues and subscriptions in LocalStack |
 | `make verify-resources` | Check that every lab resource exists (non-zero exit if not) |
-| `make apps` | Create `auth-api-secrets` and apply `../<repo>/scripts/k8s/` for `APPS` |
+| `make apps` | Create `auth-api-secrets` and apply `../<repo>/scripts/k8s/` for `APPS` (default: `auth-api ledger-config ledger-events balances-api balances-worker ledger-worker`) |
 | `make seed` | (Re)run the `auth-api` demo-tenant seed Job |
 | `make reload` | `apply` + `provision` + `apps` + `seed` (keeps data) |
 | `make reset` | `destroy` + `up` (**destructive**) |
@@ -226,6 +258,8 @@ echo "Prometheus: http://$IP:30010"
 - Minikube
 - kubectl
 - Make
+
+Optional: Python 3 + PyYAML to generate/publish Postman collections from `scripts/postman/`.
 
 ### Clone and deploy
 
@@ -272,11 +306,11 @@ Developing and testing Go backend services, microservices, event-driven applicat
 
 ## Relationship with the Ledger projects
 
-This repository acts as shared infrastructure for local development and can support the other backend projects in the Ledger ecosystem (Ledger Events, Ledger Worker, Ledger Config). Application repositories stay focused on business logic while infrastructure is maintained independently. Note that the k6 test specifically depends on a `ledger-config` Service being available in the cluster.
+This repository acts as shared infrastructure for local development and can support the other backend projects in the Ledger ecosystem (Auth API, Balances API, Balances Worker, Ledger Config, Ledger Events and Ledger Worker). Application repositories stay focused on business logic while infrastructure, gateway configuration, LocalStack provisioning and Postman generation are maintained independently. Note that the k6 test specifically depends on a `ledger-config` Service being available in the cluster.
 
 ## Project status
 
-This project is part of a backend engineering portfolio and serves as a reusable local infrastructure environment for experimenting with cloud-native applications, distributed systems, observability and Kubernetes. It is intentionally designed for local development and experimentation rather than production deployment.
+This project is part of a backend engineering portfolio and serves as a reusable local infrastructure environment for experimenting with cloud-native applications, distributed systems, API gateways (Kong/JWT), observability and Kubernetes. It is intentionally designed for local development and experimentation rather than production deployment.
 
 ## Author
 

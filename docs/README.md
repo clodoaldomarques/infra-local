@@ -49,6 +49,7 @@ These specs were derived from:
 - Tempo manifests exist but `make apply` never deploys them.
 - Loki is deployed but no log pipeline feeds it.
 - Zipkin uses in-memory storage; traces do not survive a restart.
-- k6 depends on a `ledger-config` Service and an SQS queue that this repo does not create.
-- `make help` advertises targets that are not defined (`restart`, `mysql-logs`, `k6-config`, `k6-destroy`).
+- k6 depends on a `ledger-config` Service from `make apps` (available when that repo is in the workspace); its `balance-sqs-queue`, topic and subscription are provisioned by `make provision`.
+- `make help` is in sync with the defined targets; `Tempo` is still not applied by `make apply`.
+- `scripts/localstack/provision.sh`, `minikube/kong/` and `scripts/postman/` add LocalStack resources, Kong routes and generated Postman collections beyond the original reverse-engineered specs; see `README.md`, `minikube/kong/README.md` and `scripts/postman/README.md`.
 - Credentials are committed base64 demo values, not a secret-management solution.
