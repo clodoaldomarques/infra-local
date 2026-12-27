@@ -129,16 +129,27 @@ def schema_example(spec: dict[str, Any], schema: Any, depth: int = 0) -> Any:
     return None
 
 
-def media_example(spec: dict[str, Any], media: dict[str, Any]) -> Any:
+def media_examples(spec: dict[str, Any], media: dict[str, Any]) -> list[tuple[str | None, Any]]:
+    """Extrai todos os exemplos de um media type, preservando o rótulo."""
     if "example" in media:
-        return media["example"]
+        return [(None, media["example"])]
     examples = media.get("examples") or {}
-    for value in examples.values():
-        if isinstance(value, dict) and "value" in value:
-            return value["value"]
+    out: list[tuple[str | None, Any]] = []
+    for key, example in examples.items():
+        if not isinstance(example, dict) or "value" not in example:
+            continue
+        label = example.get("summary") or key
+        out.append((str(label), example["value"]))
+    if out:
+        return out
     if "schema" in media:
-        return schema_example(spec, media["schema"])
-    return None
+        return [(None, schema_example(spec, media["schema"]))]
+    return []
+
+
+def media_example(spec: dict[str, Any], media: dict[str, Any]) -> Any:
+    examples = media_examples(spec, media)
+    return examples[0][1] if examples else None
 
 
 def json_body_example(spec: dict[str, Any], operation: dict[str, Any]) -> Any:
@@ -234,38 +245,43 @@ def build_response_examples(
             continue
         response = resolve_ref(spec, response)
         content = (response or {}).get("content") or {}
+        description = (response or {}).get("description", "")
         media = content.get("application/json")
-        body = None
         headers: list[dict[str, Any]] = []
+        examples: list[tuple[str | None, Any]] = []
         if media is not None:
-            body = media_example(spec, media)
+            examples = media_examples(spec, media)
             headers.append({"key": "Content-Type", "value": "application/json"})
         elif content.get("text/plain") is not None:
-            body = media_example(spec, content["text/plain"])
+            examples = media_examples(spec, content["text/plain"])
             headers.append({"key": "Content-Type", "value": "text/plain"})
-        if body is None:
-            continue
 
-        original: dict[str, Any] = {
-            "method": method.upper(),
-            "header": request_headers,
-            "url": dict(url),
-        }
-        if request_body is not None:
-            original["body"] = request_body
-        responses.append(
-            {
-                "name": f"{status} — {(response or {}).get('description', '')[:60]}".strip(),
-                "originalRequest": original,
-                "status": "OK" if str(status).startswith("2") else "Error",
-                "code": int(status),
-                "header": headers,
-                "body": json.dumps(body, indent=2, ensure_ascii=False) if not isinstance(body, str) else body,
+        for label, body in examples:
+            if body is None:
+                continue
+            original: dict[str, Any] = {
+                "method": method.upper(),
+                "header": request_headers,
+                "url": dict(url),
             }
-        )
+            if request_body is not None:
+                original["body"] = request_body
+            name = f"{status} — {description[:60]}".strip()
+            if label:
+                name = f"{status} — {label}"
+            responses.append(
+                {
+                    "name": name,
+                    "originalRequest": original,
+                    "status": "OK" if str(status).startswith("2") else "Error",
+                    "code": int(status),
+                    "header": headers,
+                    "body": json.dumps(body, indent=2, ensure_ascii=False) if not isinstance(body, str) else body,
+                }
+            )
 
     responses.sort(key=lambda item: item["code"])
-    return responses[:4]
+    return responses
 
 
 def build_request(
