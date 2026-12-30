@@ -90,27 +90,27 @@ curl -i -X POST "$BASE/balances-api/v1/balances/accounts" -H 'Content-Type: appl
 curl -i -X POST "$BASE/balances-api/v1/balances/accounts" \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"account_id":1,"org_id":"TN-12345678","limits":{"max_limit":100,"total_limit":100,"overdraft_limit":10},"balances":{"available":100,"savings":0,"blocked":0}}'
+  -d '{"account_id":"00000000-0000-4000-8000-000000000001","org_id":"TN-12345678","limits":{"max_limit":100,"total_limit":100,"overdraft_limit":10},"balances":{"available":100,"savings":0,"blocked":0}}'
 
 # 3) forjando o tenant -> o Kong remove e reinjeta o do token
 curl -i -X POST "$BASE/balances-api/v1/balances/accounts" \
   -H "Authorization: Bearer $TOKEN" \
   -H 'x-tenant: TN-ATACANTE' \
   -H 'Content-Type: application/json' \
-  -d '{"account_id":1,"org_id":"TN-12345678","limits":{"max_limit":100,"total_limit":100,"overdraft_limit":10},"balances":{"available":100,"savings":0,"blocked":0}}'
+  -d '{"account_id":"00000000-0000-4000-8000-000000000001","org_id":"TN-12345678","limits":{"max_limit":100,"total_limit":100,"overdraft_limit":10},"balances":{"available":100,"savings":0,"blocked":0}}'
 
 # 4) token do tenant 2 tentando escrever no tenant 1 -> 403 do serviço
 curl -i -X POST "$BASE/balances-api/v1/balances/accounts" \
   -H "Authorization: Bearer $TOKEN2" \
   -H 'Content-Type: application/json' \
-  -d '{"account_id":1,"org_id":"TN-12345678",...}'
+  -d '{"account_id":"00000000-0000-4000-8000-000000000001","org_id":"TN-12345678",...}'
 
 # 5) consulta de saldo diário do próprio tenant (read model servido pelo balances-api)
-curl -i "$BASE/balances-api/v1/balances/daily?account_id=1&from=2024-12-01&to=2024-12-05" \
+curl -i "$BASE/balances-api/v1/balances/daily?account_id=00000000-0000-4000-8000-000000000001&from=2024-12-01&to=2024-12-05" \
   -H "Authorization: Bearer $TOKEN"
 
 # 6) sem token -> 401 do Kong, sem chegar ao balances-api
-curl -i "$BASE/balances-api/v1/balances/daily?account_id=1&from=2024-12-01&to=2024-12-05"
+curl -i "$BASE/balances-api/v1/balances/daily?account_id=00000000-0000-4000-8000-000000000001&from=2024-12-01&to=2024-12-05"
 ```
 
 Se os serviços ainda não estiverem no cluster, o Kong responde `503` (upstream

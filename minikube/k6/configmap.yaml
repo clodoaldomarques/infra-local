@@ -10,7 +10,7 @@ data:
   SQS_QUEUE_URL: "http://localstack:4566/000000000000/balance-sqs-queue"
   LEDGER_CONFIG_URL: "http://ledger-config:5000"
   TEST_ORG_ID: "TN-k6-load-test"
-  TEST_ACCOUNT_ID: "100000"
+  TEST_ACCOUNT_ID: "00000000-0000-4000-8000-000000000001"
   TEST_PROGRAM_ID: "12252"
   TEST_PROCESSING_CODE: "201"
 
@@ -44,7 +44,7 @@ data:
         event_id: `k6-${id}`,
         event_type: 'process_entry',
         event_data: {
-          account_id: Number(__ENV.TEST_ACCOUNT_ID || 100000),
+          account_id: __ENV.TEST_ACCOUNT_ID || '00000000-0000-4000-8000-000000000001',
           org_id: __ENV.TEST_ORG_ID || 'TN-k6-load-test',
           correlation_id: `k6-${id}`,
           processing_code: __ENV.TEST_PROCESSING_CODE || '201',
